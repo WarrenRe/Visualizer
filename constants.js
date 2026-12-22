@@ -24,7 +24,7 @@ export const DEFAULT_SETTINGS = {
   mirrorFixedOpacity: false,
   customEffectColor: false,
   effectHue: 180,
-  fontFamily: 'Orbitron',
+  fontFamily: 'Space Grotesk',
   textHighlight: false,
   textHighlightMode: 'Default',
   textHighlightHue: 0,
@@ -40,6 +40,7 @@ export const DEFAULT_SETTINGS = {
 };
 
 export const POPULAR_FONTS = [
+  'Space Grotesk',
   'Orbitron',
   'Roboto',
   'Open Sans',

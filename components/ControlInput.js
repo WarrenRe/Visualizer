@@ -10,52 +10,32 @@ export const ControlInput = ({
   format,
   gradient
 }) => {
-  const handleChange = (e) => {
-    onChange(Number(e.target.value));
-  };
+  const inputId = `ctrl-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 
-  return React.createElement("div", { className: "flex flex-col mb-4" },
-    React.createElement("div", { className: "flex justify-between items-end mb-2" },
-      React.createElement("label", { className: "text-gray-400 text-xs uppercase tracking-widest font-bold" }, label),
-      React.createElement("span", { className: "text-cyan-400 font-mono text-xs font-bold" },
+  return React.createElement("div", { className: "flex flex-col mb-3.5" },
+    React.createElement("div", { className: "flex justify-between items-center mb-1.5" },
+      React.createElement("label", {
+        htmlFor: inputId,
+        className: "text-slate-300 text-xs uppercase tracking-wider font-semibold"
+      }, label),
+      React.createElement("span", { className: "text-cyan-300 font-mono-tech text-xs font-semibold" },
         format ? format(value) : value
       )
     ),
     React.createElement("div", { className: "relative h-6 flex items-center" },
       React.createElement("input", {
+        id: inputId,
         type: "range",
         min: min,
         max: max,
         step: step,
         value: value,
-        onChange: handleChange,
-        className: "w-full h-2 rounded-lg appearance-none cursor-pointer focus:outline-none focus:ring-1 focus:ring-cyan-500/50",
+        onChange: (e) => onChange(Number(e.target.value)),
+        className: "viz-range",
         style: {
-          background: gradient || '#1f2937'
+          background: gradient || 'rgba(51, 65, 85, 0.85)'
         }
-      }),
-      React.createElement("style", null, `
-        input[type=range]::-webkit-slider-thumb {
-          -webkit-appearance: none;
-          height: 16px;
-          width: 16px;
-          border-radius: 50%;
-          background: #22d3ee; /* cyan-400 */
-          cursor: pointer;
-          border: 2px solid #000;
-          box-shadow: 0 0 10px rgba(34, 211, 238, 0.5);
-          margin-top: -4px;
-        }
-        input[type=range]::-moz-range-thumb {
-          height: 16px;
-          width: 16px;
-          border-radius: 50%;
-          background: #22d3ee;
-          cursor: pointer;
-          border: 2px solid #000;
-          box-shadow: 0 0 10px rgba(34, 211, 238, 0.5);
-        }
-      `)
+      })
     )
   );
 };
