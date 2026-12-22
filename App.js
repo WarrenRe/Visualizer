@@ -1,7 +1,24 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Visualizer } from './components/Visualizer.js';
 import { Controls } from './components/Controls.js';
 import { DEFAULT_SETTINGS } from './constants.js';
+
+const CYCLE_CHANNELS = [
+  { key: 'baseHue', min: 0, max: 360, wrap: true, minSpeed: 4, maxSpeed: 22 },
+  { key: 'backgroundColor', min: 0, max: 360, wrap: true, minSpeed: 3, maxSpeed: 16 },
+  { key: 'objectSaturation', min: 35, max: 100, wrap: false, minSpeed: 2, maxSpeed: 9 },
+  { key: 'backgroundBrightness', min: 8, max: 62, wrap: false, minSpeed: 1.5, maxSpeed: 7 },
+  { key: 'audioHueShift', min: 15, max: 180, wrap: false, minSpeed: 3, maxSpeed: 14 },
+  { key: 'audioBrightnessBoost', min: 30, max: 85, wrap: false, minSpeed: 2, maxSpeed: 8 },
+  { key: 'textOverlayHue', min: 0, max: 360, wrap: true, minSpeed: 5, maxSpeed: 24 },
+  { key: 'textOverlaySaturation', min: 40, max: 100, wrap: false, minSpeed: 2, maxSpeed: 10 },
+  { key: 'textOverlayBrightness', min: 30, max: 80, wrap: false, minSpeed: 2, maxSpeed: 8 },
+  { key: 'mirrorAngle', min: 0, max: 360, wrap: true, minSpeed: 4, maxSpeed: 18 },
+  { key: 'mirrorHue', min: 0, max: 360, wrap: true, minSpeed: 4, maxSpeed: 20 }
+];
+
+const randRange = (min, max) => min + Math.random() * (max - min);
+const randSignedSpeed = (min, max) => randRange(min, max) * (Math.random() < 0.5 ? -1 : 1);
 
 const App = () => {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
@@ -11,8 +28,83 @@ const App = () => {
   const [calmMotion, setCalmMotion] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );
+  const [cycleMode, setCycleMode] = useState(false);
   const [entered, setEntered] = useState(false);
   const [launchMode, setLaunchMode] = useState('idle'); // 'idle' | 'mic' | 'demo'
+
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const calmMotionRef = useRef(calmMotion);
+  calmMotionRef.current = calmMotion;
+
+  const toggleCycleMode = useCallback(() => {
+    setCycleMode(prev => {
+      const next = !prev;
+      if (next) {
+        setSettings(s => ({
+          ...s,
+          audioReactionMode: 'Immerse',
+          textOverlay: '',
+          subTextOverlay: ''
+        }));
+      }
+      return next;
+    });
+  }, []);
+
+  // Organic multi-speed parameter drifter while Cycle mode is enabled
+  useEffect(() => {
+    if (!cycleMode) return;
+    const now = performance.now();
+    const state = CYCLE_CHANNELS.map(cfg => {
+      const startVal = Number(settingsRef.current[cfg.key] ?? cfg.min);
+      const speed = randSignedSpeed(cfg.minSpeed, cfg.maxSpeed);
+      return {
+        ...cfg,
+        val: startVal,
+        vel: speed,
+        targetVel: speed,
+        nextChangeAt: now + randRange(3000, 10000)
+      };
+    });
+
+    let lastTick = now;
+    const intervalId = setInterval(() => {
+      const t = performance.now();
+      const dt = Math.min((t - lastTick) / 1000, 0.2);
+      lastTick = t;
+      const pace = calmMotionRef.current ? 0.45 : 1;
+
+      const patch = {};
+      for (const ch of state) {
+        if (t >= ch.nextChangeAt) {
+          ch.targetVel = randSignedSpeed(ch.minSpeed, ch.maxSpeed);
+          ch.nextChangeAt = t + randRange(3000, 11000);
+        }
+        ch.vel += (ch.targetVel - ch.vel) * 0.06;
+        ch.val += ch.vel * dt * pace;
+
+        if (ch.wrap) {
+          ch.val = ((ch.val % ch.max) + ch.max) % ch.max;
+        } else {
+          if (ch.val <= ch.min) {
+            ch.val = ch.min;
+            ch.vel = Math.abs(ch.vel);
+            ch.targetVel = Math.abs(ch.targetVel);
+          } else if (ch.val >= ch.max) {
+            ch.val = ch.max;
+            ch.vel = -Math.abs(ch.vel);
+            ch.targetVel = -Math.abs(ch.targetVel);
+          }
+        }
+        patch[ch.key] = Math.round(ch.val);
+      }
+
+      setSettings(prev => ({ ...prev, ...patch }));
+    }, 50);
+
+    return () => clearInterval(intervalId);
+  }, [cycleMode]);
 
   useEffect(() => {
     document.body.classList.toggle('optical-ar', opticalAr);
@@ -57,6 +149,8 @@ const App = () => {
       setOpticalAr(prev => !prev);
     } else if (key === 'r') {
       setCalmMotion(prev => !prev);
+    } else if (key === 'y') {
+      toggleCycleMode();
     } else if (key === 'f') {
       if (!document.fullscreenElement) {
         document.documentElement.requestFullscreen?.().catch(() => {});
@@ -64,7 +158,7 @@ const App = () => {
         document.exitFullscreen?.().catch(() => {});
       }
     }
-  }, [entered]);
+  }, [entered, toggleCycleMode]);
 
   useEffect(() => {
     window.addEventListener('keydown', handleGlobalKeys);
@@ -87,7 +181,9 @@ const App = () => {
         opticalAr: opticalAr,
         setOpticalAr: setOpticalAr,
         calmMotion: calmMotion,
-        setCalmMotion: setCalmMotion
+        setCalmMotion: setCalmMotion,
+        cycleMode: cycleMode,
+        onToggleCycle: toggleCycleMode
       })
     ),
 
@@ -97,7 +193,10 @@ const App = () => {
       uiVisible: uiVisible || controlsOpen,
       isOpen: controlsOpen,
       setIsOpen: setControlsOpen,
-      onReset: () => setSettings(DEFAULT_SETTINGS)
+      onReset: () => {
+        setCycleMode(false);
+        setSettings(DEFAULT_SETTINGS);
+      }
     }),
 
     // Privacy-First Gesture-Gated Entry Portal (Design Guidelines §6)

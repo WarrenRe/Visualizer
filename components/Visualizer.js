@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, Waves, Maximize2, Minimize2 } from 'lucide-react';
+import { Mic, MicOff, Waves, Maximize2, Minimize2, RefreshCw } from 'lucide-react';
 
 export const Visualizer = ({
   settings,
@@ -9,8 +9,12 @@ export const Visualizer = ({
   opticalAr,
   setOpticalAr,
   calmMotion,
-  setCalmMotion
+  setCalmMotion,
+  cycleMode,
+  onToggleCycle
 }) => {
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   const canvasRef = useRef(null);
   const requestRef = useRef(0);
   const audioContextRef = useRef(null);
@@ -103,7 +107,7 @@ export const Visualizer = ({
 
   const spawnInteractiveImpulse = (x, y, strength = 0.85) => {
     lastAudioTimeRef.current = Date.now();
-    if (settings.audioReactionMode === 'Wave') {
+    if (settingsRef.current.audioReactionMode === 'Wave') {
       waves.current.push({ x: Math.max(0, x - 40), strength, active: true });
     } else {
       ripples.current.push({ r: 0, cx: x, cy: y, strength, active: true });
@@ -124,7 +128,7 @@ export const Visualizer = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [entered, audioEnabled, settings.audioReactionMode]);
+  }, [entered, audioEnabled]);
 
   const initGrid = (w, h) => {
     const arr = [];
@@ -198,6 +202,7 @@ export const Visualizer = ({
     const RIPPLE_PUSH_FORCE = calmMotion ? 0.04 : 0.075;
 
     const animate = () => {
+      const s = settingsRef.current;
       const now = Date.now();
       let volume = 0;
       let isLoud = false;
@@ -206,7 +211,7 @@ export const Visualizer = ({
       if (analyserRef.current && dataArrayRef.current) {
         analyserRef.current.getByteFrequencyData(dataArrayRef.current);
         const avg = dataArrayRef.current.reduce((a, b) => a + b, 0) / dataArrayRef.current.length;
-        volume = Math.min(avg * settings.audioGain, 255);
+        volume = Math.min(avg * s.audioGain, 255);
         normalizedVol = volume / 255;
         if (volume > 25) isLoud = true;
       } else if (demoPulse && entered) {
@@ -233,12 +238,12 @@ export const Visualizer = ({
       const cy = h / 2;
       const maxDist = Math.sqrt(cx * cx + cy * cy);
 
-      const bgHue = settings.backgroundColor;
-      const bgLight = opticalAr ? 0 : settings.backgroundBrightness;
+      const bgHue = s.backgroundColor;
+      const bgLight = opticalAr ? 0 : s.backgroundBrightness;
       ctx.fillStyle = opticalAr ? '#000000' : `hsl(${bgHue}, 50%, ${bgLight}%)`;
       ctx.fillRect(0, 0, w, h);
 
-      const isWaveMode = settings.audioReactionMode === 'Wave';
+      const isWaveMode = s.audioReactionMode === 'Wave';
 
       if (isWaveMode) {
         if (isLoud && (demoPulse || Math.random() > 0.92)) {
@@ -263,8 +268,8 @@ export const Visualizer = ({
       const hasRipples = ripples.current.length > 0;
       const hasWaves = waves.current.length > 0;
       const objCount = objects.current.length;
-      const baseHue = settings.baseHue;
-      const audioHueShift = settings.audioHueShift;
+      const baseHue = s.baseHue;
+      const audioHueShift = s.audioHueShift;
 
       for (let i = 0; i < objCount; i++) {
         const obj = objects.current[i];
@@ -341,17 +346,17 @@ export const Visualizer = ({
         }
         const hopFactor = Math.min(obj.hop / 2, 1);
         let fillStyle = '';
-        if (settings.audioReactionMode === 'Immerse') {
+        if (s.audioReactionMode === 'Immerse') {
           const t = Math.min(hopFactor * 1.5, 1);
-          const h1 = baseHue, s1 = settings.objectSaturation, l1 = opticalAr ? 52 : 35;
+          const h1 = baseHue, s1 = s.objectSaturation, l1 = opticalAr ? 52 : 35;
           const h2 = bgHue, s2 = 50, l2 = bgLight;
           fillStyle = `hsl(${h1 + (h2 - h1) * t}, ${s1 + (s2 - s1) * t}%, ${l1 + (l2 - l1) * t}%)`;
         } else {
-          let saturation = settings.objectSaturation;
+          let saturation = s.objectSaturation;
           let lightness = opticalAr ? 52 : 35;
           let currentHue = baseHue;
-          if (settings.customEffectColor) {
-            let diff = settings.effectHue - baseHue;
+          if (s.customEffectColor) {
+            let diff = s.effectHue - baseHue;
             while (diff < -180) diff += 360;
             while (diff > 180) diff -= 360;
             currentHue = (baseHue + diff * Math.min(hopFactor * 1.5, 1) + 360) % 360;
@@ -359,8 +364,8 @@ export const Visualizer = ({
             currentHue = (baseHue + audioHueShift * hopFactor) % 360;
           }
           if (hopFactor > 0.01) {
-            saturation = Math.min(settings.objectSaturation + hopFactor * 60, 100);
-            lightness = Math.min(92, lightness + hopFactor * settings.audioBrightnessBoost);
+            saturation = Math.min(s.objectSaturation + hopFactor * 60, 100);
+            lightness = Math.min(92, lightness + hopFactor * s.audioBrightnessBoost);
           }
           fillStyle = `hsl(${currentHue}, ${saturation}%, ${lightness}%)`;
         }
@@ -370,21 +375,21 @@ export const Visualizer = ({
         ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
       }
 
-      if (settings.textOverlay || settings.subTextOverlay) {
+      if (s.textOverlay || s.subTextOverlay) {
         ctx.save();
         let finalOpacity = 1;
         let textFillStyle = '';
-        if (settings.customTextOverlayColor) {
+        if (s.customTextOverlayColor) {
           let alpha = 1;
-          if (settings.audioReactionMode === 'Immerse') {
+          if (s.audioReactionMode === 'Immerse') {
             const sampleHop = objects.current[Math.floor(objCount / 2)]?.hop || 0;
             alpha = 1 - Math.min(sampleHop / 2, 1);
           }
-          textFillStyle = `hsla(${settings.textOverlayHue}, ${settings.textOverlaySaturation}%, ${settings.textOverlayBrightness}%, ${alpha})`;
+          textFillStyle = `hsla(${s.textOverlayHue}, ${s.textOverlaySaturation}%, ${s.textOverlayBrightness}%, ${alpha})`;
           finalOpacity = alpha;
         } else {
           const contrastOpacity = opticalAr ? 1 : Math.abs(bgLight - 50) / 50;
-          if (settings.audioReactionMode === 'Immerse') {
+          if (s.audioReactionMode === 'Immerse') {
             const sampleHop = objects.current[Math.floor(objCount / 2)]?.hop || 0;
             finalOpacity = contrastOpacity * (1 - Math.min(sampleHop / 2, 1));
           } else {
@@ -395,28 +400,28 @@ export const Visualizer = ({
         }
 
         ctx.translate(cx, cy);
-        const mainText = settings.textOverlay;
+        const mainText = s.textOverlay;
         let mainFontSize = h;
-        const font = settings.fontFamily;
+        const font = s.fontFamily;
         ctx.font = `900 ${mainFontSize}px '${font}'`;
         const width = ctx.measureText(mainText).width;
         if (width > w) mainFontSize = mainFontSize * (w / width);
         mainFontSize *= 0.92;
 
-        if (settings.textHighlight) {
+        if (s.textHighlight) {
           ctx.save();
-          const highlightHeight = mainFontSize + settings.textHighlightPadding;
-          const rectY = -(highlightHeight / 2) + settings.textHighlightYOffset;
-          if (settings.textHighlightMode === 'Custom') {
-            const fillAlpha = settings.textHighlightOpacity / 100;
-            ctx.fillStyle = `hsla(${settings.textHighlightHue}, ${settings.textHighlightSaturation}%, ${settings.textHighlightBrightness}%, ${fillAlpha})`;
+          const highlightHeight = mainFontSize + s.textHighlightPadding;
+          const rectY = -(highlightHeight / 2) + s.textHighlightYOffset;
+          if (s.textHighlightMode === 'Custom') {
+            const fillAlpha = s.textHighlightOpacity / 100;
+            ctx.fillStyle = `hsla(${s.textHighlightHue}, ${s.textHighlightSaturation}%, ${s.textHighlightBrightness}%, ${fillAlpha})`;
           } else {
             ctx.fillStyle = 'rgba(0, 0, 0, 1)';
           }
           ctx.fillRect(-cx, rectY, w, highlightHeight);
-          if (settings.textHighlightBorder) {
+          if (s.textHighlightBorder) {
             ctx.lineWidth = 14;
-            ctx.strokeStyle = `hsl(${settings.textHighlightBorderHue}, ${settings.textHighlightBorderSaturation}%, ${settings.textHighlightBorderBrightness}%)`;
+            ctx.strokeStyle = `hsl(${s.textHighlightBorderHue}, ${s.textHighlightBorderSaturation}%, ${s.textHighlightBorderBrightness}%)`;
             ctx.beginPath();
             ctx.moveTo(-cx, rectY); ctx.lineTo(w - cx, rectY);
             const bottomY = rectY + highlightHeight - 8;
@@ -428,19 +433,19 @@ export const Visualizer = ({
 
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        if (settings.mirrorShadow && mainText) {
+        if (s.mirrorShadow && mainText) {
           ctx.save();
-          const rad = settings.mirrorAngle * (Math.PI / 180);
-          const offX = Math.cos(rad) * settings.mirrorDistance;
-          const offY = Math.sin(rad) * settings.mirrorDistance;
-          let shadowAlpha = settings.mirrorOpacity / 100;
-          if (!settings.mirrorFixedOpacity) {
+          const rad = s.mirrorAngle * (Math.PI / 180);
+          const offX = Math.cos(rad) * s.mirrorDistance;
+          const offY = Math.sin(rad) * s.mirrorDistance;
+          let shadowAlpha = s.mirrorOpacity / 100;
+          if (!s.mirrorFixedOpacity) {
             shadowAlpha *= finalOpacity;
-          } else if (settings.audioReactionMode === 'Immerse') {
+          } else if (s.audioReactionMode === 'Immerse') {
             const sampleHop = objects.current[Math.floor(objCount / 2)]?.hop || 0;
             shadowAlpha *= (1 - Math.min(sampleHop / 2, 1));
           }
-          ctx.fillStyle = `hsla(${settings.mirrorHue}, ${settings.mirrorSaturation}%, ${settings.mirrorBrightness}%, ${shadowAlpha})`;
+          ctx.fillStyle = `hsla(${s.mirrorHue}, ${s.mirrorSaturation}%, ${s.mirrorBrightness}%, ${shadowAlpha})`;
           ctx.font = `900 ${mainFontSize}px '${font}'`;
           ctx.fillText(mainText, offX, offY);
           ctx.restore();
@@ -451,11 +456,11 @@ export const Visualizer = ({
           ctx.font = `900 ${mainFontSize}px '${font}'`;
           ctx.fillText(mainText, 0, 0);
         }
-        if (settings.subTextOverlay) {
+        if (s.subTextOverlay) {
           const subFontSize = Math.max(14, mainFontSize * 0.1);
           const subY = (mainFontSize * 0.55) + 10;
           ctx.font = `700 ${subFontSize}px '${font}'`;
-          ctx.fillText(settings.subTextOverlay, 0, subY);
+          ctx.fillText(s.subTextOverlay, 0, subY);
         }
         ctx.restore();
       }
@@ -466,7 +471,7 @@ export const Visualizer = ({
     return () => {
       if (requestRef.current) cancelAnimationFrame(requestRef.current);
     };
-  }, [settings, isMobile, opticalAr, calmMotion, demoPulse, entered]);
+  }, [isMobile, opticalAr, calmMotion, demoPulse, entered]);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -541,20 +546,34 @@ export const Visualizer = ({
           type: "button",
           onClick: () => setOpticalAr(prev => !prev),
           "aria-pressed": opticalAr,
-          className: "pill-btn !min-h-[32px] !px-2.5 !text-[11px]",
+          className: "pill-btn !min-h-[32px] !px-2 sm:!px-2.5 !text-[11px] whitespace-nowrap",
           title: "Pure-black transparent background for XREAL Aura optical AR (O)"
-        }, "Aura AR"),
+        }, "Aura", React.createElement("span", { className: "hidden sm:inline" }, " AR")),
         React.createElement("button", {
           type: "button",
           onClick: () => setCalmMotion(prev => !prev),
           "aria-pressed": calmMotion,
-          className: "pill-btn !min-h-[32px] !px-2.5 !text-[11px]",
+          className: "pill-btn !min-h-[32px] !px-2 sm:!px-2.5 !text-[11px] whitespace-nowrap",
           title: "Gentler physics & ripple speed (R)"
         }, "Calm"),
         React.createElement("button", {
           type: "button",
+          onClick: onToggleCycle,
+          "aria-pressed": cycleMode,
+          className: "pill-btn !min-h-[32px] !px-2 sm:!px-2.5 !text-[11px] whitespace-nowrap",
+          title: "Immerse mode, hide text, and organically drift hues, saturation & brightness at varying speeds (Y)"
+        },
+          React.createElement(RefreshCw, {
+            size: 12,
+            className: cycleMode ? "animate-spin" : "",
+            style: cycleMode ? { animationDuration: '6s' } : undefined
+          }),
+          React.createElement("span", null, "Cycle")
+        ),
+        React.createElement("button", {
+          type: "button",
           onClick: toggleFullscreen,
-          className: "pill-btn !min-h-[32px] !px-2.5",
+          className: "pill-btn !min-h-[32px] !px-2 sm:!px-2.5",
           "aria-label": isFullscreen ? "Exit Fullscreen" : "Enter Fullscreen",
           title: "Toggle Fullscreen (F)"
         }, isFullscreen ? React.createElement(Minimize2, { size: 14 }) : React.createElement(Maximize2, { size: 14 }))

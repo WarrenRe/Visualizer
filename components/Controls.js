@@ -310,7 +310,7 @@ export const Controls = ({ settings, setSettings, uiVisible, isOpen, setIsOpen, 
         headerColorClass: "text-cyan-300"
       },
         React.createElement("p", { className: "text-slate-300 text-xs leading-relaxed" },
-          "Tap or drag anywhere on the canvas to launch physics ripples. Keyboard: Space = Pulse, C = Controls, O = Aura AR mode, R = Calm motion, F = Fullscreen. HUD hides after 5s of idle when controls are closed."
+          "Tap or drag anywhere on the canvas to launch physics ripples. Keyboard: Space = Pulse, M = Mic, C = Controls, O = Aura AR, R = Calm motion, Y = Auto-Cycle, F = Fullscreen. HUD hides after 5s of idle when controls are closed."
         )
       )
     )
