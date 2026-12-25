@@ -222,6 +222,11 @@ const App = () => {
           }, "Enable Live Microphone"),
           React.createElement("button", {
             type: "button",
+            onClick: () => handleEnter('vr'),
+            className: "pill-btn w-full py-2.5 text-xs font-bold tracking-wider uppercase !bg-indigo-500/25 !border-indigo-400/70 hover:!bg-indigo-400/35 text-indigo-100"
+          }, "Enter 360° Immersive VR / Passthrough"),
+          React.createElement("button", {
+            type: "button",
             onClick: () => handleEnter('demo'),
             className: "pill-btn w-full py-2.5 text-xs text-slate-200"
           }, "Launch Touch & Pulse Mode (No Mic)")

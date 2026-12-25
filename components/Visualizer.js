@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, Waves, Maximize2, Minimize2, RefreshCw } from 'lucide-react';
+import { Mic, MicOff, Waves, Maximize2, Minimize2, RefreshCw, Glasses } from 'lucide-react';
+import { ImmersiveXR } from './ImmersiveXR.js';
 
 export const Visualizer = ({
   settings,
@@ -27,6 +28,7 @@ export const Visualizer = ({
   const [demoPulse, setDemoPulse] = useState(false);
   const [micPermission, setMicPermission] = useState('unknown');
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [immersiveMode, setImmersiveMode] = useState(false);
 
   const objects = useRef([]);
   const ripples = useRef([]);
@@ -96,8 +98,9 @@ export const Visualizer = ({
   // Trigger chosen mode immediately when user clicks past the gesture-gated entry portal
   useEffect(() => {
     if (!entered) return;
-    if (launchMode === 'mic') {
+    if (launchMode === 'mic' || launchMode === 'vr') {
       startAudio();
+      if (launchMode === 'vr') setImmersiveMode(true);
     } else if (launchMode === 'demo') {
       setDemoPulse(true);
       lastAudioTimeRef.current = Date.now();
@@ -187,6 +190,7 @@ export const Visualizer = ({
   }, [settings.layoutMode]);
 
   useEffect(() => {
+    if (immersiveMode) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d', { alpha: false });
@@ -471,7 +475,7 @@ export const Visualizer = ({
     return () => {
       if (requestRef.current) cancelAnimationFrame(requestRef.current);
     };
-  }, [isMobile, opticalAr, calmMotion, demoPulse, entered]);
+  }, [isMobile, opticalAr, calmMotion, demoPulse, entered, immersiveMode]);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -492,17 +496,32 @@ export const Visualizer = ({
   const handlePointerUp = () => { pointerDownRef.current = false; };
 
   return React.createElement("div", { className: "relative w-full h-full" },
+    immersiveMode && React.createElement(ImmersiveXR, {
+      settings: settings,
+      analyserRef: analyserRef,
+      dataArrayRef: dataArrayRef,
+      audioEnabled: audioEnabled,
+      startAudio: startAudio,
+      stopAudio: stopAudio,
+      demoPulse: demoPulse,
+      setDemoPulse: setDemoPulse,
+      calmMotion: calmMotion,
+      cycleMode: cycleMode,
+      onToggleCycle: onToggleCycle,
+      onExit: () => setImmersiveMode(false)
+    }),
+
     React.createElement("canvas", {
       ref: canvasRef,
       onPointerDown: handlePointerDown,
       onPointerMove: handlePointerMove,
       onPointerUp: handlePointerUp,
       onPointerCancel: handlePointerUp,
-      className: "block w-full h-full touch-none cursor-crosshair"
+      className: `block w-full h-full touch-none cursor-crosshair ${immersiveMode ? 'hidden' : ''}`
     }),
 
-    // Compact Single-Row Spatial Top Bar (fades gracefully on idle)
-    entered && React.createElement("header", {
+    // Compact Single-Row Spatial Top Bar (fades gracefully on idle; hidden while in 360° Immersive View)
+    entered && !immersiveMode && React.createElement("header", {
       className: `fixed top-3 left-3 right-3 sm:top-5 sm:left-5 sm:right-5 z-40 flex items-center justify-between gap-2 pointer-events-none transition-opacity duration-500 ${uiVisible ? 'opacity-100' : 'opacity-0'}`
     },
       React.createElement("div", { className: "flex items-center gap-2 pointer-events-auto" },
@@ -542,6 +561,15 @@ export const Visualizer = ({
         className: "spatial-glass rounded-full p-1 flex items-center gap-1 pointer-events-auto",
         "aria-label": "Display & Comfort Options"
       },
+        React.createElement("button", {
+          type: "button",
+          onClick: () => setImmersiveMode(true),
+          className: "pill-btn !min-h-[32px] !px-2.5 !text-[11px] whitespace-nowrap !bg-cyan-500/25 !border-cyan-400/75 text-cyan-100 hover:!bg-cyan-400/35",
+          title: "Enter 360° Immersive VR & Passthrough AR Mode"
+        },
+          React.createElement(Glasses, { size: 13 }),
+          React.createElement("span", null, "VR 360°")
+        ),
         React.createElement("button", {
           type: "button",
           onClick: () => setOpticalAr(prev => !prev),
