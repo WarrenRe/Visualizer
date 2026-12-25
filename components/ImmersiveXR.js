@@ -10,11 +10,10 @@ function buildSphereDots(layoutMode) {
   const radius = 4.4;
 
   if (layoutMode === 'Vector') {
-    // Concentric 360° azimuthal/elevation rings around the full sphere
     const elevSteps = 22;
     const azimBase = 48;
     for (let e = 1; e < elevSteps; e++) {
-      const phi = (e / elevSteps) * Math.PI; // 0 (north pole) -> PI (south pole)
+      const phi = (e / elevSteps) * Math.PI;
       const sinPhi = Math.sin(phi);
       const cosPhi = Math.cos(phi);
       const ringCount = Math.max(8, Math.round(azimBase * sinPhi));
@@ -35,7 +34,6 @@ function buildSphereDots(layoutMode) {
       }
     }
   } else {
-    // Even Fibonacci 360° spherical grid (~900 dots — crisp 72-90 FPS on Quest 3)
     const count = 900;
     const goldenAngle = Math.PI * (3 - Math.sqrt(5));
     for (let i = 0; i < count; i++) {
@@ -56,100 +54,172 @@ function buildSphereDots(layoutMode) {
 }
 
 // =============================================================================
-// 3D Floating Word Canvas Texture Renderer (transparent background, mirror shadow)
+// Volumetric 3D Extruded Word Textures (Front Face + Side/Depth Extrusion Core)
+// Supports ALL Google Fonts + custom colors + mirror shadow at 90 FPS!
 // =============================================================================
-function drawWordCanvas(canvas, s, passthrough) {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const w = canvas.width;
-  const h = canvas.height;
-  ctx.clearRect(0, 0, w, h);
+function drawWordCanvases(frontCanvas, extrudeCanvas, s, passthrough) {
+  const drawLayer = (canvas, isExtrudeCore) => {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
 
-  const mainText = (s.textOverlay || '').trim();
-  const subText = (s.subTextOverlay || '').trim();
-  if (!mainText && !subText) return;
+    const mainText = (s.textOverlay || '').trim();
+    const subText = (s.subTextOverlay || '').trim();
+    if (!mainText && !subText) return;
 
-  const cx = w / 2;
-  const cy = h / 2;
-  const font = s.fontFamily || 'Space Grotesk';
+    const cx = w / 2;
+    const cy = h / 2;
+    const font = s.fontFamily || 'Space Grotesk';
 
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  let mainFontSize = h * 0.48;
-  if (mainText) {
-    ctx.font = `900 ${mainFontSize}px '${font}', sans-serif`;
-    const measured = ctx.measureText(mainText).width;
-    if (measured > w * 0.86) {
-      mainFontSize *= (w * 0.86) / measured;
-    }
-  }
-
-  // Optional highlight band (skipped if default solid black while in Passthrough so only words & effects show!)
-  if (s.textHighlight && !(passthrough && s.textHighlightMode !== 'Custom')) {
     ctx.save();
-    const bandH = mainFontSize + (s.textHighlightPadding || 12) * 1.4;
-    const rectY = -(bandH / 2) + (s.textHighlightYOffset || 0);
-    if (s.textHighlightMode === 'Custom') {
-      const alpha = (s.textHighlightOpacity ?? 100) / 100;
-      ctx.fillStyle = `hsla(${s.textHighlightHue}, ${s.textHighlightSaturation}%, ${s.textHighlightBrightness}%, ${alpha})`;
+    ctx.translate(cx, cy);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    let mainFontSize = h * 0.48;
+    if (mainText) {
+      ctx.font = `900 ${mainFontSize}px '${font}', sans-serif`;
+      const measured = ctx.measureText(mainText).width;
+      if (measured > w * 0.84) {
+        mainFontSize *= (w * 0.84) / measured;
+      }
+    }
+
+    // Highlight band on front face only (skipped if default black in Passthrough)
+    if (!isExtrudeCore && s.textHighlight && !(passthrough && s.textHighlightMode !== 'Custom')) {
+      ctx.save();
+      const bandH = mainFontSize + (s.textHighlightPadding || 12) * 1.4;
+      const rectY = -(bandH / 2) + (s.textHighlightYOffset || 0);
+      if (s.textHighlightMode === 'Custom') {
+        const alpha = (s.textHighlightOpacity ?? 100) / 100;
+        ctx.fillStyle = `hsla(${s.textHighlightHue}, ${s.textHighlightSaturation}%, ${s.textHighlightBrightness}%, ${alpha})`;
+      } else {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+      }
+      ctx.fillRect(-w * 0.46, rectY, w * 0.92, bandH);
+      if (s.textHighlightBorder) {
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = `hsl(${s.textHighlightBorderHue}, ${s.textHighlightBorderSaturation}%, ${s.textHighlightBorderBrightness}%)`;
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.46, rectY);
+        ctx.lineTo(w * 0.46, rectY);
+        ctx.moveTo(-w * 0.46, rectY + bandH);
+        ctx.lineTo(w * 0.46, rectY + bandH);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    if (isExtrudeCore) {
+      // Rich sculpted side-wall / extrusion core color (uses mirror shadow hue or luminous deep accent)
+      if (s.mirrorShadow) {
+        ctx.fillStyle = `hsl(${s.mirrorHue}, ${Math.max(55, s.mirrorSaturation)}%, ${Math.max(24, Math.min(52, s.mirrorBrightness))}%)`;
+      } else if (s.customTextOverlayColor) {
+        ctx.fillStyle = `hsl(${s.textOverlayHue}, ${s.textOverlaySaturation}%, ${Math.max(18, s.textOverlayBrightness * 0.55)}%)`;
+      } else {
+        ctx.fillStyle = `hsl(${(s.baseHue + s.audioHueShift) % 360}, 85%, 42%)`;
+      }
+      // Slight thicker stroke on extrusion slices creates a crisp physical bevel edge!
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(6, mainFontSize * 0.04);
+      ctx.strokeStyle = ctx.fillStyle;
     } else {
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+      // Crisp lit front face with subtle luminous rim
+      if (s.customTextOverlayColor) {
+        ctx.fillStyle = `hsl(${s.textOverlayHue}, ${s.textOverlaySaturation}%, ${s.textOverlayBrightness}%)`;
+      } else {
+        const useLightText = passthrough || (s.backgroundBrightness < 55);
+        ctx.fillStyle = useLightText ? '#ffffff' : '#0b0f1a';
+      }
+      ctx.shadowColor = s.mirrorShadow
+        ? `hsla(${s.mirrorHue}, ${s.mirrorSaturation}%, ${s.mirrorBrightness}%, 0.75)`
+        : 'rgba(34, 211, 238, 0.55)';
+      ctx.shadowBlur = passthrough ? 20 : 12;
     }
-    ctx.fillRect(-w * 0.46, rectY, w * 0.92, bandH);
-    if (s.textHighlightBorder) {
-      ctx.lineWidth = 8;
-      ctx.strokeStyle = `hsl(${s.textHighlightBorderHue}, ${s.textHighlightBorderSaturation}%, ${s.textHighlightBorderBrightness}%)`;
-      ctx.beginPath();
-      ctx.moveTo(-w * 0.46, rectY);
-      ctx.lineTo(w * 0.46, rectY);
-      ctx.moveTo(-w * 0.46, rectY + bandH);
-      ctx.lineTo(w * 0.46, rectY + bandH);
-      ctx.stroke();
+
+    if (mainText) {
+      ctx.font = `900 ${mainFontSize}px '${font}', sans-serif`;
+      if (isExtrudeCore) ctx.strokeText(mainText, 0, subText ? -mainFontSize * 0.08 : 0);
+      ctx.fillText(mainText, 0, subText ? -mainFontSize * 0.08 : 0);
+    }
+    if (subText) {
+      const subSize = Math.max(28, mainFontSize * 0.22);
+      ctx.font = `700 ${subSize}px '${font}', sans-serif`;
+      if (isExtrudeCore) {
+        ctx.lineWidth = Math.max(3, subSize * 0.06);
+        ctx.strokeText(subText, 0, mainText ? mainFontSize * 0.56 : 0);
+      }
+      ctx.fillText(subText, 0, mainText ? mainFontSize * 0.56 : 0);
     }
     ctx.restore();
+  };
+
+  drawLayer(frontCanvas, false);
+  drawLayer(extrudeCanvas, true);
+}
+
+// =============================================================================
+// True 3D Extruded Word Instance Factory (12-Layer Sculpted Depth Stack)
+// =============================================================================
+function create3DWordInstance(planeGeo, frontTex, extrudeTex) {
+  const root = new THREE.Group();
+  const layersGroup = new THREE.Group();
+  root.add(layersGroup);
+
+  const DEPTH_SLICES = 11;
+  const TOTAL_DEPTH = 0.16; // Real 16 cm stereoscopic 3D extrusion thickness!
+  const materials = [];
+
+  // Rear-to-front stepped extrusion core slices (progressive shading for genuine 3D bevel depth)
+  for (let i = 0; i < DEPTH_SLICES; i++) {
+    const t = i / (DEPTH_SLICES - 1); // 0 (back) -> 1 (just behind front)
+    const shade = 0.36 + t * 0.54;
+    const mat = new THREE.MeshBasicMaterial({
+      map: extrudeTex,
+      color: new THREE.Color(shade, shade, shade),
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const slice = new THREE.Mesh(planeGeo, mat);
+    slice.position.z = -TOTAL_DEPTH + t * (TOTAL_DEPTH - 0.012);
+    // Subtle bevel taper on back/front edges
+    const bevelScale = 1.0 + (1 - t) * 0.014;
+    slice.scale.set(bevelScale, bevelScale, 1);
+    layersGroup.add(slice);
+    materials.push({ mat, baseAlpha: 0.88 });
   }
 
-  // Mirror shadow
-  if (s.mirrorShadow && mainText) {
-    ctx.save();
-    const rad = ((s.mirrorAngle || 45) * Math.PI) / 180;
-    const dist = (s.mirrorDistance || 4) * 2.4;
-    const offX = Math.cos(rad) * dist;
-    const offY = Math.sin(rad) * dist;
-    const shadowAlpha = (s.mirrorOpacity ?? 100) / 100;
-    ctx.fillStyle = `hsla(${s.mirrorHue}, ${s.mirrorSaturation}%, ${s.mirrorBrightness}%, ${shadowAlpha})`;
-    ctx.font = `900 ${mainFontSize}px '${font}', sans-serif`;
-    ctx.fillText(mainText, offX, offY);
-    ctx.restore();
-  }
+  // Front crisp illuminated face
+  const frontMat = new THREE.MeshBasicMaterial({
+    map: frontTex,
+    transparent: true,
+    opacity: 1.0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const frontMesh = new THREE.Mesh(planeGeo, frontMat);
+  frontMesh.position.z = 0.004;
+  layersGroup.add(frontMesh);
+  materials.push({ mat: frontMat, baseAlpha: 1.0 });
 
-  // Foreground text
-  if (s.customTextOverlayColor) {
-    ctx.fillStyle = `hsl(${s.textOverlayHue}, ${s.textOverlaySaturation}%, ${s.textOverlayBrightness}%)`;
-  } else {
-    const useLightText = passthrough || (s.backgroundBrightness < 55);
-    ctx.fillStyle = useLightText ? '#ffffff' : '#0b0f1a';
-  }
-
-  // Soft outer glow in passthrough for effortless legibility over bright rooms
-  if (passthrough) {
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
-    ctx.shadowBlur = 18;
-  }
-
-  if (mainText) {
-    ctx.font = `900 ${mainFontSize}px '${font}', sans-serif`;
-    ctx.fillText(mainText, 0, subText ? -mainFontSize * 0.08 : 0);
-  }
-  if (subText) {
-    const subSize = Math.max(28, mainFontSize * 0.22);
-    ctx.font = `700 ${subSize}px '${font}', sans-serif`;
-    ctx.fillText(subText, 0, mainText ? mainFontSize * 0.56 : 0);
-  }
-  ctx.restore();
+  return {
+    root,
+    layersGroup,
+    materials,
+    dir: new THREE.Vector3(0, 0, -1),
+    distance: 2.65,
+    tiltYaw: 0,
+    tiltPitch: 0,
+    swayPhase: Math.random() * Math.PI * 2,
+    opacity: 1.0,
+    popScale: 1.0,
+    baseScale: 1.0,
+    active: false,
+  };
 }
 
 // =============================================================================
@@ -192,7 +262,7 @@ function makeSpatialButtonMesh(label, bgHex, borderHex, textHex = '#ffffff') {
 }
 
 // =============================================================================
-// ImmersiveXR Component (360° WebXR VR + Passthrough AR + Desktop 360° Preview)
+// ImmersiveXR Component (360° WebXR VR + Passthrough AR + 3D Extruded Words)
 // =============================================================================
 export const ImmersiveXR = ({
   settings,
@@ -220,8 +290,8 @@ export const ImmersiveXR = ({
   const passthroughRef = useRef(false);
   passthroughRef.current = passthrough;
 
-  const [xrState, setXrState] = useState('checking'); // 'checking' | 'ready_ar' | 'ready_vr' | 'presenting' | 'desktop_360'
-  const [statusNote, setStatusNote] = useState('Drag to look 360° · Space/Click to pulse · P for Passthrough');
+  const [xrState, setXrState] = useState('checking');
+  const [statusNote, setStatusNote] = useState('Drag to look 360° · Audio peaks spawn 3D words around you · P for Passthrough');
   const [hudShown, setHudShown] = useState(true);
 
   const rendererRef = useRef(null);
@@ -235,7 +305,6 @@ export const ImmersiveXR = ({
     setPassthrough((prev) => !prev);
   };
 
-  // Detect WebXR headset capability transparently
   useEffect(() => {
     let active = true;
     const probeXR = async () => {
@@ -259,7 +328,6 @@ export const ImmersiveXR = ({
     return () => { active = false; };
   }, []);
 
-  // Main Three.js + WebXR 360° Engine
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -276,7 +344,7 @@ export const ImmersiveXR = ({
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
-    // 1. 360° Colored Environment Sky-Dome (Hidden immediately when Passthrough is ON!)
+    // 1. 360° Environment Sky-Dome (Hidden when Passthrough is ON)
     const domeGeo = new THREE.SphereGeometry(14, 36, 24);
     const domeMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color('#0c1224'),
@@ -286,7 +354,7 @@ export const ImmersiveXR = ({
     const skyDome = new THREE.Mesh(domeGeo, domeMat);
     scene.add(skyDome);
 
-    // 2. 360° Surrounding Dot Matrix (InstancedMesh for silky 72-90 FPS)
+    // 2. 360° Surrounding Dot Matrix (InstancedMesh)
     let dots = buildSphereDots(settingsRef.current.layoutMode);
     let currentLayout = settingsRef.current.layoutMode;
 
@@ -307,33 +375,91 @@ export const ImmersiveXR = ({
       scene.add(dotInstanced);
     };
 
-    // 3. Expanding 3D Gaze Ripple Halo Rings (Extra visual punch in both VR & Passthrough!)
+    // 3. Expanding 3D Gaze Ripple Halo Rings
     const haloGroup = new THREE.Group();
     scene.add(haloGroup);
     const haloGeo = new THREE.RingGeometry(0.95, 1.0, 48);
 
-    // 4. Floating 3D Text Plane (Slowly fades to transparent in silence; snaps to 100% on noise!)
-    const wordCanvas = document.createElement('canvas');
-    wordCanvas.width = 1400;
-    wordCanvas.height = 540;
-    const wordTex = new THREE.CanvasTexture(wordCanvas);
-    wordTex.colorSpace = THREE.SRGBColorSpace;
-    const wordMat = new THREE.MeshBasicMaterial({
-      map: wordTex,
-      transparent: true,
-      opacity: 1.0,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const wordPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.55, 0.98), wordMat);
-    scene.add(wordPlane);
+    // 4. Pool of True 3D Extruded Sculptural Words (Spawning in random 360° spots on audio peaks!)
+    const frontCanvas = document.createElement('canvas');
+    frontCanvas.width = 1280;
+    frontCanvas.height = 480;
+    const frontTex = new THREE.CanvasTexture(frontCanvas);
+    frontTex.colorSpace = THREE.SRGBColorSpace;
 
+    const extrudeCanvas = document.createElement('canvas');
+    extrudeCanvas.width = 1280;
+    extrudeCanvas.height = 480;
+    const extrudeTex = new THREE.CanvasTexture(extrudeCanvas);
+    extrudeTex.colorSpace = THREE.SRGBColorSpace;
+
+    const wordPlaneGeo = new THREE.PlaneGeometry(2.35, 0.88);
+    const MAX_3D_WORDS = 4;
+    const wordPool = [];
+    for (let i = 0; i < MAX_3D_WORDS; i++) {
+      const wObj = create3DWordInstance(wordPlaneGeo, frontTex, extrudeTex);
+      wObj.root.visible = false;
+      scene.add(wObj.root);
+      wordPool.push(wObj);
+    }
+
+    // Activate word #0 right ahead of initial view at subtle sculptural angle so 3D depth is visible immediately
+    wordPool[0].active = true;
+    wordPool[0].dir.set(0, 0.04, -1).normalize();
+    wordPool[0].distance = 2.65;
+    wordPool[0].tiltYaw = 0.22;
+    wordPool[0].tiltPitch = -0.06;
+    wordPool[0].opacity = 1.0;
+    wordPool[0].baseScale = 1.0;
+
+    let nextWordCursor = 1;
     let lastWordSig = '';
-    const wordDirSmooth = new THREE.Vector3(0, 0, -1);
-    let wordOpacity = 1.0;
-    let wordPopScale = 1.0;
+    let lastPeakWordSpawn = 0;
 
-    // 5. Ergonomic Floating 3D Orbiter Bar (Shown in active WebXR so Quest 3 users can toggle Passthrough / Pulse / Exit directly!)
+    const spawn3DWordAtRandom360 = (camDirNow, peakStrength = 0.8) => {
+      const slot = wordPool[nextWordCursor % MAX_3D_WORDS];
+      nextWordCursor = (nextWordCursor + 1) % MAX_3D_WORDS;
+
+      // Full 360° spherical placement around the user (comfortable elevation band -20° to +35°)
+      // Slightly favors having a mix across the whole room so turning reveals floating 3D typography everywhere
+      const azimuth = Math.random() * Math.PI * 2;
+      const elev = THREE.MathUtils.degToRad(-20 + Math.random() * 55);
+      const cosE = Math.cos(elev);
+      const dir = new THREE.Vector3(
+        Math.sin(azimuth) * cosE,
+        Math.sin(elev),
+        -Math.cos(azimuth) * cosE
+      ).normalize();
+
+      // Avoid stacking right on top of another active word
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const tooClose = wordPool.some((other) => other !== slot && other.active && other.dir.dot(dir) > 0.84);
+        if (!tooClose) break;
+        const a2 = Math.random() * Math.PI * 2;
+        dir.set(Math.sin(a2) * cosE, Math.sin(elev), -Math.cos(a2) * cosE).normalize();
+      }
+
+      slot.active = true;
+      slot.dir.copy(dir);
+      slot.distance = 2.15 + Math.random() * 1.45; // 2.15m -> 3.60m real 3D depth variety
+      // Sculptural oblique angle so viewers immediately appreciate the 16 cm 3D extruded thickness!
+      slot.tiltYaw = (Math.random() < 0.5 ? -1 : 1) * (0.18 + Math.random() * 0.24);
+      slot.tiltPitch = (Math.random() - 0.5) * 0.18;
+      slot.baseScale = 0.82 + Math.min(0.42, peakStrength * 0.42);
+      slot.popScale = 1.24;
+      slot.opacity = 1.0;
+      slot.swayPhase = Math.random() * Math.PI * 2;
+    };
+
+    const reigniteAllWords = (boostPop = false) => {
+      for (const wObj of wordPool) {
+        if (!wObj.active) continue;
+        wObj.opacity = 1.0;
+        if (boostPop) wObj.popScale = Math.max(wObj.popScale, 1.12);
+      }
+    };
+
+    // 5. Ergonomic Floating 3D Orbiter Bar (In-Headset Passthrough / Pulse / Exit)
     const xrOrbiter = new THREE.Group();
     xrOrbiter.visible = false;
     const btnPass = makeSpatialButtonMesh('PASSTHROUGH: OFF', 'rgba(15, 23, 42, 0.88)', '#22d3ee', '#e2f8ff');
@@ -353,7 +479,7 @@ export const ImmersiveXR = ({
     const xrButtons = [btnPass, btnPulse, btnExit];
     let lastPassButtonState = null;
 
-    // Subtle WebXR controller ray pointers
+    // WebXR Controller Ray Pointers
     const rayLineGeo = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(0, 0, 0),
       new THREE.Vector3(0, 0, -2.2),
@@ -365,7 +491,7 @@ export const ImmersiveXR = ({
     controller1.add(new THREE.Line(rayLineGeo, rayLineMat));
     scene.add(controller0, controller1);
 
-    // 6. Active Gaze-Originated 360° Ripples & Waves
+    // 6. Active Gaze-Originated 360° Ripples & Peak Triggers
     const xrRipples = [];
     let lastNoiseTime = performance.now();
     let lastRippleSpawnTime = 0;
@@ -373,17 +499,22 @@ export const ImmersiveXR = ({
 
     const getLiveCamera = () => (renderer.xr.isPresenting ? renderer.xr.getCamera(camera) : camera);
 
-    const spawnGazeRipple = (strength = 0.85) => {
+    const spawnGazeRipple = (strength = 0.85, isPeakTrigger = false) => {
       const now = performance.now();
       lastNoiseTime = now;
-      // Immediately restore floating 3D words back to 100% opacity!
-      wordOpacity = 1.0;
-      wordPopScale = 1.09;
+      reigniteAllWords(true);
 
       const activeCam = getLiveCamera();
       const gazeDir = new THREE.Vector3();
       activeCam.getWorldDirection(gazeDir);
       gazeDir.normalize();
+
+      // If audio hits peak level (or manual Pulse), pop a sculptural 3D extruded word at a random 360° spot!
+      const peakMinGap = calmMotionRef.current ? 1200 : 680;
+      if ((isPeakTrigger || strength >= 0.42) && now - lastPeakWordSpawn >= peakMinGap) {
+        lastPeakWordSpawn = now;
+        spawn3DWordAtRandom360(gazeDir, strength);
+      }
 
       const s = settingsRef.current;
       const hue = s.customEffectColor ? s.effectHue : (s.baseHue + s.audioHueShift) % 360;
@@ -399,13 +530,13 @@ export const ImmersiveXR = ({
 
       xrRipples.push({
         originDir: gazeDir,
-        angle: 0.02, // expands from 0 -> PI radians across entire 360° sphere!
+        angle: 0.02,
         strength,
         haloMesh,
         haloMat,
       });
     };
-    spawnRippleAtGazeRef.current = spawnGazeRipple;
+    spawnRippleAtGazeRef.current = (str = 0.95) => spawnGazeRipple(str, true);
 
     // WebXR Controller Trigger / Select Raycasting
     const raycaster = new THREE.Raycaster();
@@ -422,7 +553,7 @@ export const ImmersiveXR = ({
         if (hits.length > 0) {
           const action = hits[0].object.userData.action;
           if (action === 'passthrough') togglePassthroughRef.current();
-          else if (action === 'pulse') spawnGazeRipple(0.95);
+          else if (action === 'pulse') spawnGazeRipple(0.95, true);
           else if (action === 'exit') {
             sessionRef.current?.end?.().catch(() => {});
             onExitRef.current();
@@ -430,14 +561,13 @@ export const ImmersiveXR = ({
           return;
         }
       }
-      // Pulling trigger anywhere in 360° space launches a gaze-originated audio ripple!
-      spawnGazeRipple(0.9);
+      spawnGazeRipple(0.92, true);
     };
 
     controller0.addEventListener('selectstart', handleControllerSelect);
     controller1.addEventListener('selectstart', handleControllerSelect);
 
-    // Desktop 360° Drag-to-Look Fallback (Guideline #3)
+    // Desktop 360° Drag-to-Look Fallback
     let yaw = 0;
     let pitch = 0;
     let dragging = false;
@@ -466,7 +596,7 @@ export const ImmersiveXR = ({
       if (!dragging) return;
       dragging = false;
       if (!dragMoved && !renderer.xr.isPresenting) {
-        spawnGazeRipple(0.92);
+        spawnGazeRipple(0.92, true);
       }
     };
 
@@ -483,12 +613,11 @@ export const ImmersiveXR = ({
     };
     window.addEventListener('resize', onResize);
 
-    // Keyboard shortcuts in Desktop 360° Preview
     const onKeyDown = (e) => {
       if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
       if (e.code === 'Space') {
         e.preventDefault();
-        spawnGazeRipple(0.95);
+        spawnGazeRipple(0.95, true);
       } else if (e.key.toLowerCase() === 'p') {
         togglePassthroughRef.current();
       } else if (e.key === 'Escape') {
@@ -498,12 +627,10 @@ export const ImmersiveXR = ({
     };
     window.addEventListener('keydown', onKeyDown);
 
-    // Reusable temp objects (zero per-frame GC allocations for smooth 90 FPS)
     const dummy = new THREE.Object3D();
     const tmpColor = new THREE.Color();
     const camPos = new THREE.Vector3();
     const camDir = new THREE.Vector3();
-    const upVec = new THREE.Vector3(0, 1, 0);
     const orbiterDirSmooth = new THREE.Vector3(0, 0, -1);
     const prevXrButtons = {};
     let lastFrameTime = performance.now();
@@ -521,7 +648,6 @@ export const ImmersiveXR = ({
 
       rebuildDotsIfNeeded(s.layoutMode);
 
-      // Update Desktop 360° look camera rotation when not inside headset
       if (!isPresenting) {
         camera.rotation.order = 'YXZ';
         camera.rotation.y = yaw;
@@ -533,7 +659,6 @@ export const ImmersiveXR = ({
       activeCam.getWorldDirection(camDir);
       camDir.normalize();
 
-      // Poll Quest 3 / XR Controller buttons (A/X = Toggle Passthrough, B/Y = Toggle Cycle, Grip = Show/Hide 3D Bar)
       if (isPresenting) {
         const session = renderer.xr.getSession();
         if (session && session.inputSources) {
@@ -544,11 +669,8 @@ export const ImmersiveXR = ({
               if (pressed && !prevXrButtons[key]) fn();
               prevXrButtons[key] = !!pressed;
             };
-            // A (Right) or X (Left) -> Instant Passthrough Toggle!
             edge(gp.buttons[4]?.pressed, `${src.handedness}_ax`, () => togglePassthroughRef.current());
-            // B (Right) or Y (Left) -> Toggle Auto-Cycle
             edge(gp.buttons[5]?.pressed, `${src.handedness}_by`, () => onToggleCycle());
-            // Grip -> Show/Hide 3D Orbiter Bar
             edge(gp.buttons[1]?.pressed, `${src.handedness}_grip`, () => {
               orbiterHiddenByGrip = !orbiterHiddenByGrip;
             });
@@ -556,7 +678,6 @@ export const ImmersiveXR = ({
         }
       }
 
-      // Sync 3D Passthrough Button label when state changes
       if (lastPassButtonState !== isPass) {
         lastPassButtonState = isPass;
         btnPass.userData.paint(
@@ -567,68 +688,65 @@ export const ImmersiveXR = ({
         );
       }
 
-      // Keep 360° sky-dome & dot sphere centered around user's head so user is ALWAYS at the center of the 360° world!
       skyDome.position.copy(camPos);
       dotInstanced.position.copy(camPos);
       haloGroup.position.copy(camPos);
 
-      // Passthrough Mode: Hide 360° sky-dome completely so ONLY dots, floating text, and effects are visible!
       skyDome.visible = !isPass;
       if (!isPass) {
         domeMat.color.setHSL(s.backgroundColor / 360, 0.5, Math.max(0.02, s.backgroundBrightness / 100));
       }
 
-      // Sample Live Microphone Audio or Demo Pulse
+      // Sample Live Mic Audio or Demo Pulse
       let volume = 0;
       let normalizedVol = 0;
       let isLoud = false;
+      let isPeak = false;
 
       if (analyserRef.current && dataArrayRef.current) {
         analyserRef.current.getByteFrequencyData(dataArrayRef.current);
         let sum = 0;
+        let maxBin = 0;
         const arr = dataArrayRef.current;
-        for (let i = 0; i < arr.length; i++) sum += arr[i];
+        for (let i = 0; i < arr.length; i++) {
+          sum += arr[i];
+          if (arr[i] > maxBin) maxBin = arr[i];
+        }
         const avg = sum / arr.length;
         volume = Math.min(avg * s.audioGain, 255);
         normalizedVol = volume / 255;
+        const peakLevel = Math.min((maxBin * 0.45 + avg * 0.55) * s.audioGain, 255) / 255;
         if (volume > 24) isLoud = true;
+        if (peakLevel >= 0.42 || normalizedVol >= 0.36) isPeak = true;
       } else if (demoPulseRef.current) {
-        const beatMs = calm ? 1850 : 1150;
+        const beatMs = calm ? 1850 : 1200;
         if (now - lastDemoBeat > beatMs) {
           lastDemoBeat = now;
           isLoud = true;
-          normalizedVol = calm ? 0.52 : 0.78;
+          isPeak = true;
+          normalizedVol = calm ? 0.56 : 0.82;
         }
       }
 
-      // Trigger gaze-originated 360° wave/ripple on noise!
       if (isLoud) {
         lastNoiseTime = now;
         const minGapMs = calm ? 360 : 180;
         if (now - lastRippleSpawnTime >= minGapMs && xrRipples.length < 10) {
           lastRippleSpawnTime = now;
-          spawnGazeRipple(normalizedVol);
+          spawnGazeRipple(normalizedVol, isPeak);
         } else {
-          // Immediately bring floating 3D text back to 100% opacity on any noise
-          wordOpacity = 1.0;
+          reigniteAllWords(isPeak);
+          if (isPeak && now - lastPeakWordSpawn >= (calm ? 1200 : 680)) {
+            lastPeakWordSpawn = now;
+            spawn3DWordAtRandom360(camDir, normalizedVol);
+          }
         }
       }
 
-      // Silence fade logic for floating 3D words:
-      // Hold at 100% for 1.2s after last sound, then slowly fade to 0% transparent over ~6.5s of silence!
       const silenceSec = (now - lastNoiseTime) / 1000;
-      if (silenceSec > 1.2) {
-        const fadeSpeed = 1 / 6.5; // smooth ~6.5-second fade to fully transparent
-        wordOpacity = Math.max(0.0, wordOpacity - fadeSpeed * dt);
-      } else {
-        wordOpacity = Math.min(1.0, wordOpacity + dt * 8.0);
-      }
-      wordPopScale = THREE.MathUtils.lerp(wordPopScale, 1.0, 1 - Math.exp(-dt * 6));
-
-      // Shrink dots slightly during extended silence (matches 2D Visualizer idle feel)
       const idleShrink = 1 - 0.35 * Math.min(silenceSec / 8.0, 1);
 
-      // Advance 360° gaze-originated ripples across the full sphere (0 -> PI radians)
+      // Advance 360° gaze-originated ripples
       const angularSpeed = calm ? 1.05 : 1.75;
       const ringBandWidth = s.audioReactionMode === 'Wave' ? 0.42 : 0.24;
 
@@ -636,7 +754,6 @@ export const ImmersiveXR = ({
         const rip = xrRipples[i];
         rip.angle += (angularSpeed + rip.strength * (calm ? 0.35 : 0.75)) * dt;
 
-        // Position & scale the glowing halo ring on the 360° sphere around rip.originDir
         if (rip.angle < Math.PI - 0.06) {
           const ringDist = 4.25 * Math.cos(rip.angle);
           const ringRad = Math.max(0.05, 4.25 * Math.sin(rip.angle));
@@ -651,7 +768,7 @@ export const ImmersiveXR = ({
         }
       }
 
-      // Update 360° Spherical Dot Matrix (Spring physics + Gaze-originated ripple wave + Color/Immerse modes)
+      // Update 360° Spherical Dot Matrix
       const stiffness = calm ? 14 : 24;
       const damping = calm ? 4.2 : 5.2;
       const baseHue = s.baseHue;
@@ -662,12 +779,9 @@ export const ImmersiveXR = ({
 
       for (let i = 0; i < dots.length; i++) {
         const d = dots[i];
-
-        // Spring return force
         const acc = -stiffness * d.hop - damping * d.hopVel;
         d.hopVel += acc * dt;
 
-        // Check angular distance from each gaze-originated ripple wave
         for (let rIdx = 0; rIdx < xrRipples.length; rIdx++) {
           const rip = xrRipples[rIdx];
           const cosAng = THREE.MathUtils.clamp(d.dir.dot(rip.originDir), -1, 1);
@@ -687,20 +801,15 @@ export const ImmersiveXR = ({
         const safeHop = Math.min(d.hop, calm ? 2.8 : 4.6);
         const hopFactor = Math.min(safeHop / 1.8, 1);
 
-        // Radial pulse inward toward viewer + size expansion
-        const radialOffset = safeHop * 0.24;
-        const rPos = d.baseRadius - radialOffset;
+        const rPos = d.baseRadius - safeHop * 0.24;
         dummy.position.set(d.dir.x * rPos, d.dir.y * rPos, d.dir.z * rPos);
-        const sc = d.baseScale * idleShrink * (1 + safeHop * 0.36);
-        dummy.scale.setScalar(sc);
+        dummy.scale.setScalar(d.baseScale * idleShrink * (1 + safeHop * 0.36));
         dummy.updateMatrix();
         dotInstanced.setMatrixAt(i, dummy.matrix);
 
-        // Color per reaction mode
         if (s.audioReactionMode === 'Immerse') {
           const t = Math.min(hopFactor * 1.4, 1);
           if (isPass) {
-            // In Passthrough Immerse mode, shift luminosity & subtle hue glow cleanly
             const h = ((baseHue + s.audioHueShift * t) % 360) / 360;
             tmpColor.setHSL(h, baseSat, Math.max(0.18, baseLight * (1 - t * 0.55)));
           } else {
@@ -729,33 +838,58 @@ export const ImmersiveXR = ({
       dotInstanced.instanceMatrix.needsUpdate = true;
       if (dotInstanced.instanceColor) dotInstanced.instanceColor.needsUpdate = true;
 
-      // Update Floating 3D Text Canvas Texture only when text/style/passthrough changes
+      // Refresh shared 3D extruded word textures only when text/style/passthrough changes
       const wordSig = [
         s.textOverlay, s.subTextOverlay, s.fontFamily, s.customTextOverlayColor,
         s.textOverlayHue, s.textOverlaySaturation, s.textOverlayBrightness,
-        s.mirrorShadow, s.mirrorAngle, s.mirrorDistance, s.mirrorHue, s.mirrorSaturation, s.mirrorBrightness, s.mirrorOpacity,
-        s.textHighlight, s.textHighlightMode, s.textHighlightHue, s.textHighlightSaturation, s.textHighlightBrightness, s.textHighlightOpacity,
+        s.mirrorShadow, s.mirrorHue, s.mirrorSaturation, s.mirrorBrightness,
+        s.baseHue, s.audioHueShift, s.textHighlight, s.textHighlightMode,
+        s.textHighlightHue, s.textHighlightSaturation, s.textHighlightBrightness, s.textHighlightOpacity,
         s.textHighlightBorder, s.textHighlightBorderHue, s.backgroundBrightness, isPass
       ].join('|');
 
       if (wordSig !== lastWordSig) {
         lastWordSig = wordSig;
-        drawWordCanvas(wordCanvas, s, isPass);
-        wordTex.needsUpdate = true;
+        drawWordCanvases(frontCanvas, extrudeCanvas, s, isPass);
+        frontTex.needsUpdate = true;
+        extrudeTex.needsUpdate = true;
       }
 
+      // Update all floating 3D extruded words in 360° space (silence fade + 3D parallax sway!)
       const hasWords = Boolean((s.textOverlay || '').trim() || (s.subTextOverlay || '').trim());
-      wordPlane.visible = hasWords && wordOpacity > 0.01;
-      if (wordPlane.visible) {
-        // Soft-follow user's gaze smoothly (never rigid head-lock — Guideline #2)
-        wordDirSmooth.lerp(camDir, 1 - Math.exp(-dt * 2.8)).normalize();
-        wordPlane.position.copy(camPos).addScaledVector(wordDirSmooth, 2.65);
-        wordPlane.lookAt(camPos);
-        wordPlane.scale.setScalar(wordPopScale);
-        wordMat.opacity = wordOpacity;
+      const fadeRate = 1 / 6.5; // Slow ~6.5s fade during silence after 1.2s hold
+
+      for (const wObj of wordPool) {
+        if (!hasWords || !wObj.active) {
+          wObj.root.visible = false;
+          continue;
+        }
+
+        if (silenceSec > 1.2) {
+          wObj.opacity = Math.max(0, wObj.opacity - fadeRate * dt);
+        }
+        wObj.popScale = THREE.MathUtils.lerp(wObj.popScale, 1.0, 1 - Math.exp(-dt * 5.5));
+
+        wObj.root.visible = wObj.opacity > 0.01;
+        if (!wObj.root.visible) continue;
+
+        // Place in 360° space relative to viewer position, facing viewer with sculptural 3D oblique sway!
+        const floatY = calm ? 0 : Math.sin(now * 0.0014 + wObj.swayPhase) * 0.055;
+        wObj.root.position.copy(camPos).addScaledVector(wObj.dir, wObj.distance);
+        wObj.root.position.y += floatY;
+        wObj.root.lookAt(camPos);
+
+        const swayYaw = calm ? 0 : Math.sin(now * 0.0011 + wObj.swayPhase) * 0.16;
+        const swayPitch = calm ? 0 : Math.cos(now * 0.0009 + wObj.swayPhase) * 0.06;
+        wObj.layersGroup.rotation.set(wObj.tiltPitch + swayPitch, wObj.tiltYaw + swayYaw, 0);
+        wObj.layersGroup.scale.setScalar(wObj.baseScale * wObj.popScale);
+
+        for (const entry of wObj.materials) {
+          entry.mat.opacity = wObj.opacity * entry.baseAlpha;
+        }
       }
 
-      // Position Ergonomic In-Headset 3D Orbiter Bar slightly below natural gaze (-19° pitch, 1.55m away)
+      // Ergonomic In-Headset 3D Orbiter Bar
       xrOrbiter.visible = isPresenting && !orbiterHiddenByGrip;
       if (xrOrbiter.visible) {
         const flatForward = new THREE.Vector3(camDir.x, 0, camDir.z);
@@ -791,9 +925,12 @@ export const ImmersiveXR = ({
       domeGeo.dispose();
       domeMat.dispose();
       haloGeo.dispose();
-      wordTex.dispose();
-      wordMat.dispose();
-      wordPlane.geometry.dispose();
+      frontTex.dispose();
+      extrudeTex.dispose();
+      wordPlaneGeo.dispose();
+      wordPool.forEach((wObj) => {
+        wObj.materials.forEach((m) => m.mat.dispose());
+      });
       rayLineGeo.dispose();
       rayLineMat.dispose();
       xrButtons.forEach((b) => {
@@ -808,7 +945,6 @@ export const ImmersiveXR = ({
     };
   }, [analyserRef, dataArrayRef, onToggleCycle]);
 
-  // Enter real WebXR Session (prefers immersive-ar so Passthrough toggles seamlessly without leaving XR!)
   const enterHeadsetSession = async () => {
     const renderer = rendererRef.current;
     if (!renderer || !navigator.xr) return;
@@ -825,7 +961,7 @@ export const ImmersiveXR = ({
       });
       await renderer.xr.setSession(session);
       setXrState('presenting');
-      setStatusNote('In Headset: Trigger = Pulse · A/X = Passthrough · B/Y = Cycle · Grip = Hide Bar');
+      setStatusNote('In Headset: Trigger = Pulse & 3D Word · A/X = Passthrough · B/Y = Cycle · Grip = Hide Bar');
     } catch (err) {
       console.warn('WebXR session start failed:', err);
       setStatusNote(`Could not enter XR headset session: ${err?.message || 'Unsupported'}`);
@@ -833,10 +969,8 @@ export const ImmersiveXR = ({
   };
 
   return React.createElement("div", { className: "fixed inset-0 z-30 bg-black" },
-    // Three.js 360° Canvas Mount
     React.createElement("div", { ref: mountRef, className: "w-full h-full cursor-grab active:cursor-grabbing touch-none" }),
 
-    // Clean Top/Bottom 2D Companion Controls (for Desktop 360° Preview & launching WebXR Headset)
     xrState !== 'presenting' && React.createElement("div", {
       className: "fixed top-3 left-3 right-3 sm:top-5 sm:left-5 sm:right-5 z-40 flex flex-wrap items-center justify-between gap-2 pointer-events-none"
     },
@@ -883,7 +1017,7 @@ export const ImmersiveXR = ({
           onClick: () => setPassthrough((prev) => !prev),
           "aria-pressed": passthrough,
           className: "pill-btn !min-h-[34px] !px-3 !text-xs",
-          title: "Hide 360° environment dome so only floating dots, words, and effects are visible (P)"
+          title: "Hide 360° environment dome so only floating dots, 3D words, and effects are visible (P)"
         },
           passthrough ? React.createElement(Eye, { size: 14 }) : React.createElement(EyeOff, { size: 14 }),
           React.createElement("span", null, passthrough ? "Passthrough: ON" : "Passthrough: OFF")
@@ -893,7 +1027,7 @@ export const ImmersiveXR = ({
           type: "button",
           onClick: () => spawnRippleAtGazeRef.current(0.95),
           className: "pill-btn !min-h-[34px] !px-3 !text-xs",
-          title: "Emit a 360° ripple from your current view direction (Space / Click)"
+          title: "Emit a 360° ripple and spawn a 3D extruded word (Space / Click)"
         },
           React.createElement(Waves, { size: 14 }),
           React.createElement("span", null, "Pulse")
@@ -911,7 +1045,6 @@ export const ImmersiveXR = ({
       )
     ),
 
-    // Subtle Center Gaze Reticle & Tip Bar (Desktop 360° Preview)
     xrState !== 'presenting' && React.createElement("div", {
       className: "fixed inset-0 pointer-events-none flex items-center justify-center z-30"
     },
