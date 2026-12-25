@@ -27,7 +27,7 @@ function buildSphereDots(layoutMode) {
         dots.push({
           dir,
           baseRadius: radius,
-          baseScale: 0.042 + sinPhi * 0.022,
+          baseScale: 0.084 + sinPhi * 0.044, // 2x sphere size in immersive view
           hop: 0,
           hopVel: 0,
         });
@@ -44,7 +44,7 @@ function buildSphereDots(layoutMode) {
       dots.push({
         dir,
         baseRadius: radius,
-        baseScale: 0.056,
+        baseScale: 0.112, // 2x sphere size in immersive view
         hop: 0,
         hopVel: 0,
       });
@@ -344,6 +344,16 @@ export const ImmersiveXR = ({
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
+    // Studio Lighting for true volumetric 3D shaded spheres (lightweight, zero shadow-map cost)
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.35);
+    scene.add(hemiLight);
+    const keyLight = new THREE.DirectionalLight(0xfff8ee, 1.85);
+    keyLight.position.set(4, 7, 5);
+    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x67e8f9, 0.95);
+    rimLight.position.set(-5, -3, -4);
+    scene.add(rimLight);
+
     // 1. 360° Environment Sky-Dome (Hidden when Passthrough is ON)
     const domeGeo = new THREE.SphereGeometry(14, 36, 24);
     const domeMat = new THREE.MeshBasicMaterial({
@@ -354,12 +364,16 @@ export const ImmersiveXR = ({
     const skyDome = new THREE.Mesh(domeGeo, domeMat);
     scene.add(skyDome);
 
-    // 2. 360° Surrounding Dot Matrix (InstancedMesh)
+    // 2. 360° Surrounding Shaded 3D Sphere Matrix (InstancedMesh)
     let dots = buildSphereDots(settingsRef.current.layoutMode);
     let currentLayout = settingsRef.current.layoutMode;
 
-    const dotGeo = new THREE.SphereGeometry(1, 10, 8);
-    const dotMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const dotGeo = new THREE.SphereGeometry(1, 18, 14);
+    const dotMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.26,
+      metalness: 0.22,
+    });
     let dotInstanced = new THREE.InstancedMesh(dotGeo, dotMat, dots.length);
     dotInstanced.frustumCulled = false;
     scene.add(dotInstanced);
